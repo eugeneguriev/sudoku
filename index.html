@@ -4,9 +4,42 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>app</title>
+    <title>Sudoku</title>
+    <style>
+      #splash-screen {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(circle at 16% 12%, rgba(255, 232, 153, 0.5), transparent 30%),
+          radial-gradient(circle at 84% 16%, rgba(170, 224, 255, 0.45), transparent 28%),
+          linear-gradient(145deg, #f5f8ff 0%, #f0fff6 50%, #fef6e7 100%);
+        z-index: 9999;
+        opacity: 1;
+        transition: opacity 0.32s ease;
+      }
+
+      #splash-screen.hidden {
+        opacity: 0;
+      }
+
+      #splash-title {
+        font-family: 'Nunito', 'Trebuchet MS', 'Segoe UI', sans-serif;
+        font-size: clamp(40px, 11vw, 76px);
+        font-weight: 900;
+        color: #2d3b2f;
+        letter-spacing: 1px;
+        text-shadow:
+          0 10px 24px rgba(0, 0, 0, 0.14),
+          0 2px 0 rgba(255, 255, 255, 0.55);
+      }
+    </style>
   </head>
   <body>
+    <div id="splash-screen" aria-hidden="true">
+      <div id="splash-title">Sudoku</div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

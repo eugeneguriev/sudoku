@@ -1,3 +1,16 @@
+import {
+  Check,
+  ChevronDown,
+  EyeOff,
+  Lightbulb,
+  Pin,
+  PinOff,
+  Plus,
+  RotateCcw,
+  Trophy,
+  UserRound,
+  type LucideIcon,
+} from 'lucide-react'
 import { type CSSProperties, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import {
@@ -11,12 +24,14 @@ import {
 
 type ThemeKey = 'sunny' | 'mint' | 'ocean'
 type LanguageKey = 'en' | 'ru' | 'pl'
+type GameModeKey = 'classic' | 'graphics'
 
 type Settings = {
   size: SizeKey
   difficulty: Difficulty
   theme: ThemeKey
   language: LanguageKey
+  gameMode: GameModeKey
 }
 
 type GameState = {
@@ -37,6 +52,11 @@ type ConfettiPiece = {
   drift: number
 }
 
+type SelectOption<T extends string> = {
+  value: T
+  label: string
+}
+
 type HistoryEntry = {
   game: GameState
   selectedCell: [number, number] | null
@@ -48,6 +68,16 @@ type NumberPickerState = {
   x: number
   y: number
   placeAbove: boolean
+}
+
+type LeaderboardEntry = {
+  id: string
+  name: string | null
+  mode: GameModeKey
+  difficulty: Difficulty
+  size: SizeKey
+  timeMs: number
+  createdAt: string
 }
 
 type StatusState =
@@ -66,6 +96,7 @@ type Translations = {
   title: string
   subtitle: string
   board: string
+  gameMode: string
   difficulty: string
   theme: string
   language: string
@@ -83,6 +114,19 @@ type Translations = {
   expandSettings: string
   solved: string
   solvedAction: string
+  recordSaved: string
+  recordSkipped: string
+  leaderboard: string
+  closeLeaderboard: string
+  yourName: string
+  editName: string
+  saveName: string
+  anonymous: string
+  noResults: string
+  place: string
+  time: string
+  player: string
+  size: string
   statuses: {
       initial: string
       newPuzzle: string
@@ -95,6 +139,7 @@ type Translations = {
       mistakesFound: (wrong: number) => string
   }
   difficulties: Record<Difficulty, string>
+  modes: Record<GameModeKey, string>
   themes: Record<ThemeKey, string>
   sizes: Record<SizeKey, string>
   cellAria: (row: number, col: number) => string
@@ -103,28 +148,59 @@ type Translations = {
 
 const SETTINGS_KEY = 'sudoku-trainer-settings-v1'
 const UI_KEY = 'sudoku-trainer-ui-v1'
+const LEADERBOARD_KEY = 'sudoku-trainer-leaderboard-v1'
+const PLAYER_NAME_KEY = 'sudoku-trainer-player-name-v1'
 
 const DEFAULT_SETTINGS: Settings = {
   size: '4x4',
   difficulty: 'easy',
   theme: 'sunny',
   language: 'en',
+  gameMode: 'classic',
 }
 
 const SIZE_OPTIONS: SizeKey[] = ['4x4', '6x6', '9x9']
-const DIFFICULTY_OPTIONS: Difficulty[] = ['easy', 'normal', 'hard']
+const DIFFICULTY_OPTIONS: Difficulty[] = ['easy', 'normal', 'hard', 'extreme']
 const THEME_OPTIONS: ThemeKey[] = ['sunny', 'mint', 'ocean']
+const GAME_MODE_OPTIONS: GameModeKey[] = ['classic', 'graphics']
 const LANGUAGE_OPTIONS: { value: LanguageKey; label: string }[] = [
   { value: 'en', label: 'English' },
   { value: 'ru', label: 'Русский' },
   { value: 'pl', label: 'Polski' },
 ]
 
+const GRAPHIC_POOL = [
+  '🚗',
+  '🧸',
+  '⚽',
+  '🌸',
+  '🚀',
+  '🧩',
+  '🎈',
+  '🎮',
+  '🛹',
+  '🚂',
+  '🪁',
+  '🎲',
+  '🛼',
+  '🧃',
+  '🍭',
+  '🪀',
+  '🧱',
+  '🐶',
+  '🐱',
+  '🦊',
+  '🐼',
+  '🐸',
+  '🐧',
+]
+
 const I18N: Record<LanguageKey, Translations> = {
   en: {
     title: 'Sudoku Trainer',
-    subtitle: 'Small game for focus and logic practice.',
+    subtitle: 'Small game for focus and logic practice',
     board: 'Board',
+    gameMode: 'Game Type',
     difficulty: 'Difficulty',
     theme: 'Theme',
     language: 'Language',
@@ -140,20 +216,34 @@ const I18N: Record<LanguageKey, Translations> = {
     closeSettings: 'Close settings',
     collapseSettings: 'Collapse settings drawer',
     expandSettings: 'Expand settings drawer',
-    solved: 'Great job! Puzzle solved.',
+    solved: 'Great job! Puzzle solved',
     solvedAction: 'Start a new puzzle',
+    recordSaved: 'Result saved to leaderboard',
+    recordSkipped: 'Result is not counted after using Hint or Undo',
+    leaderboard: 'Leaderboard',
+    closeLeaderboard: 'Close leaderboard',
+    yourName: 'Your name',
+    editName: 'Edit name',
+    saveName: 'Save',
+    anonymous: 'Anonymous',
+    noResults: 'No results yet',
+    place: 'Place',
+    time: 'Time',
+    player: 'Player',
+    size: 'Board',
     statuses: {
       initial: 'Fill the board and solve it!',
-      newPuzzle: 'New puzzle is ready.',
-      noHintNeeded: 'No hint needed.',
-      hintPlaced: 'Hint placed.',
-      undone: 'Last move undone.',
-      undoEmpty: 'Nothing to undo.',
-      perfect: 'Perfect. Everything is correct.',
-      noMistakes: (empty) => `No mistakes. Empty cells left: ${empty}.`,
-      mistakesFound: (wrong) => `Mistakes found: ${wrong}. Check red cells.`,
+      newPuzzle: 'New puzzle is ready',
+      noHintNeeded: 'No hint needed',
+      hintPlaced: 'Hint placed',
+      undone: 'Last move undone',
+      undoEmpty: 'Nothing to undo',
+      perfect: 'Perfect, everything is correct',
+      noMistakes: (empty) => `No mistakes, empty cells left: ${empty}`,
+      mistakesFound: (wrong) => `Mistakes found: ${wrong}, check red cells`,
     },
-    difficulties: { easy: 'Easy', normal: 'Normal', hard: 'Hard' },
+    difficulties: { easy: 'Easy', normal: 'Normal', hard: 'Hard', extreme: 'Extreme' },
+    modes: { classic: 'Classic', graphics: 'Graphics' },
     themes: { sunny: 'Sunny', mint: 'Mint', ocean: 'Ocean' },
     sizes: { '4x4': '4x4 (start)', '6x6': '6x6', '9x9': '9x9' },
     cellAria: (row, col) => `row ${row}, column ${col}`,
@@ -161,8 +251,9 @@ const I18N: Record<LanguageKey, Translations> = {
   },
   ru: {
     title: 'Тренажер Судоку',
-    subtitle: 'Небольшая игра для тренировки внимания и логики.',
+    subtitle: 'Небольшая игра для тренировки внимания и логики',
     board: 'Поле',
+    gameMode: 'Тип игры',
     difficulty: 'Сложность',
     theme: 'Тема',
     language: 'Язык',
@@ -178,20 +269,34 @@ const I18N: Record<LanguageKey, Translations> = {
     closeSettings: 'Закрыть настройки',
     collapseSettings: 'Свернуть панель настроек',
     expandSettings: 'Развернуть панель настроек',
-    solved: 'Отлично! Судоку решено.',
+    solved: 'Отлично! Судоку решено',
     solvedAction: 'Начать новую игру',
+    recordSaved: 'Результат сохранен в таблице лидеров',
+    recordSkipped: 'Результат не учитывается после Подсказки или Отмены',
+    leaderboard: 'Лидеры',
+    closeLeaderboard: 'Закрыть лидеров',
+    yourName: 'Имя игрока',
+    editName: 'Изменить имя',
+    saveName: 'Сохранить',
+    anonymous: 'Аноним',
+    noResults: 'Пока нет результатов',
+    place: 'Место',
+    time: 'Время',
+    player: 'Игрок',
+    size: 'Поле',
     statuses: {
       initial: 'Заполни поле и реши судоку!',
-      newPuzzle: 'Новая игра готова.',
-      noHintNeeded: 'Подсказка не нужна.',
-      hintPlaced: 'Подсказка добавлена.',
-      undone: 'Последний ход отменен.',
-      undoEmpty: 'Отменять нечего.',
-      perfect: 'Идеально. Все ответы верные.',
-      noMistakes: (empty) => `Ошибок нет. Пустых клеток: ${empty}.`,
-      mistakesFound: (wrong) => `Ошибок: ${wrong}. Проверь красные клетки.`,
+      newPuzzle: 'Новая игра готова',
+      noHintNeeded: 'Подсказка не нужна',
+      hintPlaced: 'Подсказка добавлена',
+      undone: 'Последний ход отменен',
+      undoEmpty: 'Отменять нечего',
+      perfect: 'Идеально, все ответы верные',
+      noMistakes: (empty) => `Ошибок нет, пустых клеток: ${empty}`,
+      mistakesFound: (wrong) => `Ошибок: ${wrong}, проверь красные клетки`,
     },
-    difficulties: { easy: 'Легко', normal: 'Нормально', hard: 'Сложно' },
+    difficulties: { easy: 'Легко', normal: 'Нормально', hard: 'Сложно', extreme: 'Экстрим' },
+    modes: { classic: 'Классика', graphics: 'Графика' },
     themes: { sunny: 'Солнечная', mint: 'Мятная', ocean: 'Океан' },
     sizes: { '4x4': '4x4 (старт)', '6x6': '6x6', '9x9': '9x9' },
     cellAria: (row, col) => `строка ${row}, столбец ${col}`,
@@ -199,8 +304,9 @@ const I18N: Record<LanguageKey, Translations> = {
   },
   pl: {
     title: 'Trener Sudoku',
-    subtitle: 'Mała gra do ćwiczenia skupienia i logiki.',
+    subtitle: 'Mała gra do ćwiczenia skupienia i logiki',
     board: 'Plansza',
+    gameMode: 'Typ gry',
     difficulty: 'Poziom',
     theme: 'Motyw',
     language: 'Język',
@@ -216,20 +322,34 @@ const I18N: Record<LanguageKey, Translations> = {
     closeSettings: 'Zamknij ustawienia',
     collapseSettings: 'Zwiń panel ustawień',
     expandSettings: 'Rozwiń panel ustawień',
-    solved: 'Świetnie! Sudoku rozwiązane.',
+    solved: 'Świetnie! Sudoku rozwiązane',
     solvedAction: 'Rozpocznij nową grę',
+    recordSaved: 'Wynik zapisany w tabeli',
+    recordSkipped: 'Wynik nie liczy się po użyciu Podpowiedzi lub Cofnij',
+    leaderboard: 'Ranking',
+    closeLeaderboard: 'Zamknij ranking',
+    yourName: 'Nazwa gracza',
+    editName: 'Zmień nazwę',
+    saveName: 'Zapisz',
+    anonymous: 'Anonim',
+    noResults: 'Brak wyników',
+    place: 'Miejsce',
+    time: 'Czas',
+    player: 'Gracz',
+    size: 'Plansza',
     statuses: {
       initial: 'Uzupełnij planszę i rozwiąż sudoku!',
-      newPuzzle: 'Nowa gra gotowa.',
-      noHintNeeded: 'Podpowiedź nie jest potrzebna.',
-      hintPlaced: 'Dodano podpowiedź.',
-      undone: 'Cofnięto ostatni ruch.',
-      undoEmpty: 'Brak ruchu do cofnięcia.',
-      perfect: 'Idealnie. Wszystkie odpowiedzi są poprawne.',
-      noMistakes: (empty) => `Brak błędów. Puste pola: ${empty}.`,
-      mistakesFound: (wrong) => `Liczba błędów: ${wrong}. Sprawdź czerwone pola.`,
+      newPuzzle: 'Nowa gra gotowa',
+      noHintNeeded: 'Podpowiedź nie jest potrzebna',
+      hintPlaced: 'Dodano podpowiedź',
+      undone: 'Cofnięto ostatni ruch',
+      undoEmpty: 'Brak ruchu do cofnięcia',
+      perfect: 'Idealnie, wszystkie odpowiedzi są poprawne',
+      noMistakes: (empty) => `Brak błędów, puste pola: ${empty}`,
+      mistakesFound: (wrong) => `Liczba błędów: ${wrong}, sprawdź czerwone pola`,
     },
-    difficulties: { easy: 'Łatwy', normal: 'Normalny', hard: 'Trudny' },
+    difficulties: { easy: 'Łatwy', normal: 'Normalny', hard: 'Trudny', extreme: 'Ekstremalny' },
+    modes: { classic: 'Klasyczna', graphics: 'Graficzna' },
     themes: { sunny: 'Słoneczny', mint: 'Miętowy', ocean: 'Oceaniczny' },
     sizes: { '4x4': '4x4 (start)', '6x6': '6x6', '9x9': '9x9' },
     cellAria: (row, col) => `wiersz ${row}, kolumna ${col}`,
@@ -254,6 +374,37 @@ function readUiPrefs(): UiPrefs {
   }
 }
 
+function readPlayerName(): string {
+  if (typeof window === 'undefined') {
+    return ''
+  }
+  return window.localStorage.getItem(PLAYER_NAME_KEY) ?? ''
+}
+
+function readLeaderboard(): LeaderboardEntry[] {
+  if (typeof window === 'undefined') {
+    return []
+  }
+
+  try {
+    const raw = window.localStorage.getItem(LEADERBOARD_KEY)
+    if (!raw) {
+      return []
+    }
+    const parsed = JSON.parse(raw) as LeaderboardEntry[]
+    return parsed.filter(
+      (entry) =>
+        ['classic', 'graphics'].includes(entry.mode) &&
+        ['easy', 'normal', 'hard', 'extreme'].includes(entry.difficulty) &&
+        ['4x4', '6x6', '9x9'].includes(entry.size) &&
+        typeof entry.timeMs === 'number' &&
+        Number.isFinite(entry.timeMs),
+    )
+  } catch {
+    return []
+  }
+}
+
 function readSettings(): Settings {
   if (typeof window === 'undefined') {
     return DEFAULT_SETTINGS
@@ -270,8 +421,9 @@ function readSettings(): Settings {
     const difficulty = parsed.difficulty ?? DEFAULT_SETTINGS.difficulty
     const theme = parsed.theme ?? DEFAULT_SETTINGS.theme
     const language = parsed.language ?? DEFAULT_SETTINGS.language
+    const gameMode = parsed.gameMode ?? DEFAULT_SETTINGS.gameMode
 
-    if (!['easy', 'normal', 'hard'].includes(difficulty)) {
+    if (!['easy', 'normal', 'hard', 'extreme'].includes(difficulty)) {
       return { ...DEFAULT_SETTINGS, size, theme, language: language as LanguageKey }
     }
 
@@ -283,11 +435,22 @@ function readSettings(): Settings {
       return { ...DEFAULT_SETTINGS, size, difficulty: difficulty as Difficulty, theme: theme as ThemeKey }
     }
 
+    if (!['classic', 'graphics'].includes(gameMode)) {
+      return {
+        ...DEFAULT_SETTINGS,
+        size,
+        difficulty: difficulty as Difficulty,
+        theme: theme as ThemeKey,
+        language: language as LanguageKey,
+      }
+    }
+
     return {
       size: size as SizeKey,
       difficulty: difficulty as Difficulty,
       theme: theme as ThemeKey,
       language: language as LanguageKey,
+      gameMode: gameMode as GameModeKey,
     }
   } catch {
     return DEFAULT_SETTINGS
@@ -342,6 +505,140 @@ function getStatusText(status: StatusState, t: Translations): string {
   return t.statuses.mistakesFound(status.wrong)
 }
 
+function withIcon(Icon: LucideIcon, label: string) {
+  return (
+    <>
+      <span className="btn-icon" aria-hidden="true">
+        <Icon />
+      </span>
+      <span className="btn-label">{label}</span>
+    </>
+  )
+}
+
+function CustomSelect<T extends string>({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+}: {
+  value: T
+  onChange: (value: T) => void
+  options: SelectOption<T>[]
+  ariaLabel: string
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const selected = options.find((option) => option.value === value) ?? options[0]
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+
+    const handleOutside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!rootRef.current?.contains(target)) {
+        setOpen(false)
+      }
+    }
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+      }
+    }
+
+    window.addEventListener('pointerdown', handleOutside)
+    window.addEventListener('keydown', handleEscape)
+    return () => {
+      window.removeEventListener('pointerdown', handleOutside)
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [open])
+
+  return (
+    <div className={`custom-select ${open ? 'open' : ''}`} ref={rootRef}>
+      <button
+        type="button"
+        className="custom-select-trigger"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="custom-select-value">{selected.label}</span>
+        <span className="custom-select-chevron" aria-hidden="true">
+          <ChevronDown />
+        </span>
+      </button>
+      {open && (
+        <div className="custom-select-menu" role="listbox" aria-label={ariaLabel}>
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={`custom-select-option ${option.value === value ? 'active' : ''}`}
+              onClick={() => {
+                onChange(option.value)
+                setOpen(false)
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function getPickerWidth(size: number): number {
+  if (size === 4) {
+    return 136
+  }
+  if (size === 6) {
+    return 172
+  }
+  return 180
+}
+
+function getPickerHeight(size: number): number {
+  const digitRows = size === 4 ? 2 : Math.ceil(size / 3)
+  const rows = digitRows + 1
+  return rows * 34 + (rows - 1) * 6 + 16
+}
+
+function pickRandomGraphicSet(): string[] {
+  const pool = [...GRAPHIC_POOL]
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[pool[i], pool[j]] = [pool[j], pool[i]]
+  }
+  return pool.slice(0, 9)
+}
+
+function getDisplayValue(value: number, gameMode: GameModeKey, graphicSet: string[]): string {
+  if (value === 0) {
+    return ''
+  }
+  if (gameMode === 'classic') {
+    return String(value)
+  }
+  return graphicSet[value - 1] ?? String(value)
+}
+
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function nowMs(): number {
+  return new Date().getTime()
+}
+
 function App() {
   const [settings, setSettings] = useState<Settings>(() => readSettings())
   const [game, setGame] = useState<GameState>(() => createGame(readSettings()))
@@ -351,8 +648,24 @@ function App() {
   const [drawerPinned, setDrawerPinned] = useState<boolean>(() => readUiPrefs().drawerPinned)
   const [drawerOpen, setDrawerOpen] = useState<boolean>(() => readUiPrefs().drawerPinned)
   const [numberPicker, setNumberPicker] = useState<NumberPickerState | null>(null)
+  const [pickerClosing, setPickerClosing] = useState(false)
+  const [graphicSet, setGraphicSet] = useState<string[]>(() => pickRandomGraphicSet())
+  const [playerName, setPlayerName] = useState<string>(() => readPlayerName())
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => readLeaderboard())
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false)
+  const [lbModeTab, setLbModeTab] = useState<GameModeKey>('classic')
+  const [lbDifficultyTab, setLbDifficultyTab] = useState<Difficulty>('easy')
+  const [lbSizeTab, setLbSizeTab] = useState<SizeKey>('4x4')
+  const [nameEditorOpen, setNameEditorOpen] = useState(false)
+  const [nameDraft, setNameDraft] = useState('')
+  const [runStartedAt, setRunStartedAt] = useState<number>(() => nowMs())
+  const [runElapsedMs, setRunElapsedMs] = useState(0)
+  const [runEligible, setRunEligible] = useState(true)
+  const [runFinishedMs, setRunFinishedMs] = useState<number | null>(null)
+  const [runRecorded, setRunRecorded] = useState(false)
   const boardRef = useRef<HTMLElement | null>(null)
   const pickerRef = useRef<HTMLDivElement | null>(null)
+  const pickerCloseTimerRef = useRef<number | null>(null)
 
   const spec = SUDOKU_SPECS[settings.size]
   const solved = useMemo(() => isSolved(game.board, game.solution), [game.board, game.solution])
@@ -381,6 +694,62 @@ function App() {
     window.localStorage.setItem(UI_KEY, JSON.stringify({ drawerPinned }))
   }, [drawerPinned])
 
+  useEffect(
+    () => () => {
+      if (pickerCloseTimerRef.current) {
+        window.clearTimeout(pickerCloseTimerRef.current)
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    window.localStorage.setItem(PLAYER_NAME_KEY, playerName.trim())
+  }, [playerName])
+
+  useEffect(() => {
+    window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(leaderboard))
+  }, [leaderboard])
+
+  useEffect(() => {
+    if (solved) {
+      return
+    }
+
+    const tick = window.setInterval(() => {
+      setRunElapsedMs(nowMs() - runStartedAt)
+    }, 250)
+
+    return () => {
+      window.clearInterval(tick)
+    }
+  }, [runStartedAt, solved])
+
+  const closeNumberPicker = (animated: boolean) => {
+    if (!numberPicker) {
+      setPickerClosing(false)
+      return
+    }
+
+    if (pickerCloseTimerRef.current) {
+      window.clearTimeout(pickerCloseTimerRef.current)
+      pickerCloseTimerRef.current = null
+    }
+
+    if (!animated) {
+      setPickerClosing(false)
+      setNumberPicker(null)
+      return
+    }
+
+    setPickerClosing(true)
+    pickerCloseTimerRef.current = window.setTimeout(() => {
+      setNumberPicker(null)
+      setPickerClosing(false)
+      pickerCloseTimerRef.current = null
+    }, 160)
+  }
+
   useEffect(() => {
     if (!numberPicker) {
       return
@@ -391,7 +760,16 @@ function App() {
       if (pickerRef.current?.contains(target)) {
         return
       }
-      setNumberPicker(null)
+      if (pickerCloseTimerRef.current) {
+        window.clearTimeout(pickerCloseTimerRef.current)
+        pickerCloseTimerRef.current = null
+      }
+      setPickerClosing(true)
+      pickerCloseTimerRef.current = window.setTimeout(() => {
+        setNumberPicker(null)
+        setPickerClosing(false)
+        pickerCloseTimerRef.current = null
+      }, 160)
     }
 
     window.addEventListener('pointerdown', closeOnOutsidePress)
@@ -402,9 +780,15 @@ function App() {
 
   const startNewGame = (nextSettings: Settings = settings) => {
     setGame(createGame(nextSettings))
+    setGraphicSet(pickRandomGraphicSet())
     setSelectedCell(null)
-    setNumberPicker(null)
+    closeNumberPicker(false)
     setHistory([])
+    setRunStartedAt(nowMs())
+    setRunElapsedMs(0)
+    setRunEligible(true)
+    setRunFinishedMs(null)
+    setRunRecorded(false)
     setStatus({ key: 'newPuzzle' })
   }
 
@@ -418,32 +802,59 @@ function App() {
     ])
   }
 
+  const completeRunIfSolved = (board: number[][]) => {
+    if (runRecorded || !isSolved(board, game.solution)) {
+      return
+    }
+
+    const finalMs = nowMs() - runStartedAt
+    setRunElapsedMs(finalMs)
+    setRunFinishedMs(finalMs)
+    setRunRecorded(true)
+
+    if (!runEligible) {
+      return
+    }
+
+    const cleanName = playerName.trim()
+    const createdAt = new Date().toISOString()
+    const entry: LeaderboardEntry = {
+      id: `${createdAt}-${settings.gameMode}-${settings.difficulty}-${settings.size}-${leaderboard.length}`,
+      name: cleanName === '' ? null : cleanName,
+      mode: settings.gameMode,
+      difficulty: settings.difficulty,
+      size: settings.size,
+      timeMs: finalMs,
+      createdAt,
+    }
+    setLeaderboard((prev) => [entry, ...prev].slice(0, 500))
+  }
+
   const updateValue = (row: number, col: number, value: number) => {
     if (game.fixed[row][col] || solved) {
-      setNumberPicker(null)
+      closeNumberPicker(true)
       return
     }
 
     if (value < 0 || value > spec.size) {
-      setNumberPicker(null)
+      closeNumberPicker(true)
       return
     }
 
     if (value === game.board[row][col]) {
-      setNumberPicker(null)
+      closeNumberPicker(true)
       return
     }
 
     pushHistory()
 
-    setGame((prev) => {
-      const board = prev.board.map((line) => [...line])
-      board[row][col] = value
-      return { ...prev, board }
-    })
+    const nextBoard = game.board.map((line) => [...line])
+    nextBoard[row][col] = value
+    setGame((prev) => ({ ...prev, board: nextBoard }))
+    completeRunIfSolved(nextBoard)
 
     setStatus({ key: 'none' })
-    setNumberPicker(null)
+    closeNumberPicker(true)
   }
 
   const handleHint = () => {
@@ -474,17 +885,17 @@ function App() {
     }
 
     const [row, col] = target
+    setRunEligible(false)
     pushHistory()
-    setGame((prev) => {
-      const board = prev.board.map((line) => [...line])
-      const fixed = prev.fixed.map((line) => [...line])
-      board[row][col] = prev.solution[row][col]
-      fixed[row][col] = true
-      return { ...prev, board, fixed }
-    })
+    const nextBoard = game.board.map((line) => [...line])
+    const nextFixed = game.fixed.map((line) => [...line])
+    nextBoard[row][col] = game.solution[row][col]
+    nextFixed[row][col] = true
+    setGame((prev) => ({ ...prev, board: nextBoard, fixed: nextFixed }))
 
     setSelectedCell([row, col])
     setStatus({ key: 'hintPlaced' })
+    completeRunIfSolved(nextBoard)
   }
 
   const handleUndo = () => {
@@ -494,10 +905,11 @@ function App() {
     }
 
     const previous = history[history.length - 1]
+    setRunEligible(false)
     setHistory((prev) => prev.slice(0, -1))
     setGame(previous.game)
     setSelectedCell(previous.selectedCell)
-    setNumberPicker(null)
+    closeNumberPicker(false)
     setStatus({ key: 'undone' })
   }
 
@@ -531,12 +943,25 @@ function App() {
 
   const selectedValue = selectedCell ? game.board[selectedCell[0]][selectedCell[1]] : 0
   const pickerDigits = Array.from({ length: spec.size }, (_, index) => index + 1)
+  const leaderboardTop = useMemo(
+    () =>
+      leaderboard
+        .filter(
+          (entry) =>
+            entry.mode === lbModeTab &&
+            entry.difficulty === lbDifficultyTab &&
+            entry.size === lbSizeTab,
+        )
+        .sort((a, b) => a.timeMs - b.timeMs)
+        .slice(0, 10),
+    [leaderboard, lbModeTab, lbDifficultyTab, lbSizeTab],
+  )
 
   const openNumberPicker = (row: number, col: number, event: MouseEvent<HTMLButtonElement>) => {
     setSelectedCell([row, col])
 
     if (solved || game.fixed[row][col]) {
-      setNumberPicker(null)
+      closeNumberPicker(false)
       return
     }
 
@@ -547,10 +972,29 @@ function App() {
       return
     }
 
-    const x = cellRect.left - boardRect.left + cellRect.width / 2
-    const placeAbove = cellRect.top - boardRect.top > 92
-    const y = placeAbove ? cellRect.top - boardRect.top - 8 : cellRect.bottom - boardRect.top + 8
+    const pickerWidth = getPickerWidth(spec.size)
+    const pickerHalf = pickerWidth / 2
+    const screenPadding = 8
+    const desiredX = cellRect.left + cellRect.width / 2
+    const minX = pickerHalf + screenPadding
+    const maxX = window.innerWidth - pickerHalf - screenPadding
+    const clampedX = Math.max(minX, Math.min(desiredX, maxX))
 
+    const pickerHeight = getPickerHeight(spec.size)
+    const spaceAbove = cellRect.top
+    const spaceBelow = window.innerHeight - cellRect.bottom
+    const placeAbove = spaceAbove > pickerHeight + 12 || spaceAbove > spaceBelow
+
+    const x = clampedX - boardRect.left
+    const y = placeAbove
+      ? cellRect.top - boardRect.top - 8
+      : cellRect.bottom - boardRect.top + 8
+
+    if (pickerCloseTimerRef.current) {
+      window.clearTimeout(pickerCloseTimerRef.current)
+      pickerCloseTimerRef.current = null
+    }
+    setPickerClosing(false)
     setNumberPicker({ row, col, x, y, placeAbove })
   }
 
@@ -580,15 +1024,137 @@ function App() {
               <span>✓</span>
             </div>
             <h2>{t.solved}</h2>
+            <p className="win-time">{formatDuration(runFinishedMs ?? runElapsedMs)}</p>
+            <p className="win-record-state">{runEligible ? t.recordSaved : t.recordSkipped}</p>
             <div className="win-actions">
               <button type="button" className="win-btn-secondary" onClick={handleUndo}>
-                {t.undoPrevious}
+                {withIcon(RotateCcw, t.undoPrevious)}
               </button>
               <button type="button" className="win-btn-primary" onClick={() => startNewGame()}>
-                {t.newGame}
+                {withIcon(Plus, t.newGame)}
               </button>
             </div>
             <p>{t.solvedAction}</p>
+          </div>
+        </section>
+      )}
+
+      {leaderboardOpen && (
+        <section className="leaderboard-overlay" aria-live="polite">
+          <div className="leaderboard-card">
+            <header>
+              <h2>{t.leaderboard}</h2>
+              <button type="button" onClick={() => setLeaderboardOpen(false)}>
+                {t.closeLeaderboard}
+              </button>
+            </header>
+
+            <div className="leaderboard-meta">
+              <span>{t.player}: {playerName.trim() === '' ? t.anonymous : playerName.trim()}</span>
+            </div>
+
+            <div className="leaderboard-tabs">
+              <div className="tab-row">
+                {GAME_MODE_OPTIONS.map((mode) => (
+                  <button
+                    key={`mode-${mode}`}
+                    type="button"
+                    className={`tab-btn ${lbModeTab === mode ? 'active' : ''}`}
+                    onClick={() => setLbModeTab(mode)}
+                  >
+                    {t.modes[mode]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="tab-row">
+                {DIFFICULTY_OPTIONS.map((difficulty) => (
+                  <button
+                    key={`difficulty-${difficulty}`}
+                    type="button"
+                    className={`tab-btn ${lbDifficultyTab === difficulty ? 'active' : ''}`}
+                    onClick={() => setLbDifficultyTab(difficulty)}
+                  >
+                    {t.difficulties[difficulty]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="tab-row">
+                {SIZE_OPTIONS.map((size) => (
+                  <button
+                    key={`size-${size}`}
+                    type="button"
+                    className={`tab-btn ${lbSizeTab === size ? 'active' : ''}`}
+                    onClick={() => setLbSizeTab(size)}
+                  >
+                    {t.sizes[size]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="leaderboard-table-wrap">
+              <table className="leaderboard-table">
+                <thead>
+                  <tr>
+                    <th>{t.place}</th>
+                    <th>{t.player}</th>
+                    <th>{t.time}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leaderboardTop.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="empty-row">
+                        {t.noResults}
+                      </td>
+                    </tr>
+                  ) : (
+                    leaderboardTop.map((entry, index) => (
+                      <tr key={entry.id}>
+                        <td>{index + 1}</td>
+                        <td>{entry.name?.trim() ? entry.name : t.anonymous}</td>
+                        <td>{formatDuration(entry.timeMs)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {nameEditorOpen && (
+        <section className="leaderboard-overlay" aria-live="polite">
+          <div className="leaderboard-card name-card">
+            <header>
+              <h2>{t.editName}</h2>
+              <button type="button" onClick={() => setNameEditorOpen(false)}>
+                {t.hide}
+              </button>
+            </header>
+            <label className="name-label">
+              {t.yourName}
+              <input
+                value={nameDraft}
+                maxLength={24}
+                onChange={(event) => setNameDraft(event.target.value)}
+                placeholder={t.anonymous}
+              />
+            </label>
+            <div className="name-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayerName(nameDraft)
+                  setNameEditorOpen(false)
+                }}
+              >
+                {withIcon(Check, t.saveName)}
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -622,100 +1188,130 @@ function App() {
                 }
               }}
             >
-              {drawerPinned ? t.unpin : t.pin}
+              {drawerPinned ? withIcon(PinOff, t.unpin) : withIcon(Pin, t.pin)}
             </button>
             {!drawerPinned && (
               <button type="button" className="small-btn" onClick={() => setDrawerOpen(false)}>
-                {t.hide}
+                {withIcon(EyeOff, t.hide)}
               </button>
             )}
           </div>
         </div>
 
         <section className="panel">
-          <label>
-            {t.language}
-            <select
-              value={settings.language}
-              onChange={(event) => {
-                const nextLanguage = event.target.value as LanguageKey
-                setSettings((prev) => ({ ...prev, language: nextLanguage }))
-              }}
-            >
-              {LANGUAGE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="panel-group">
+            <label>
+              {t.gameMode}
+              <CustomSelect<GameModeKey>
+                ariaLabel={t.gameMode}
+                value={settings.gameMode}
+                onChange={(nextMode) => {
+                  setSettings((prev) => ({ ...prev, gameMode: nextMode }))
+                }}
+                options={GAME_MODE_OPTIONS.map((option) => ({
+                  value: option,
+                  label: t.modes[option],
+                }))}
+              />
+            </label>
 
-          <label>
-            {t.board}
-            <select
-              value={settings.size}
-              onChange={(event) => {
-                const nextSettings = { ...settings, size: event.target.value as SizeKey }
-                setSettings(nextSettings)
-                startNewGame(nextSettings)
-              }}
-            >
-              {SIZE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {t.sizes[option]}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label>
+              {t.board}
+              <CustomSelect<SizeKey>
+                ariaLabel={t.board}
+                value={settings.size}
+                onChange={(nextSize) => {
+                  const nextSettings = { ...settings, size: nextSize }
+                  setSettings(nextSettings)
+                  startNewGame(nextSettings)
+                }}
+                options={SIZE_OPTIONS.map((option) => ({
+                  value: option,
+                  label: t.sizes[option],
+                }))}
+              />
+            </label>
 
-          <label>
-            {t.difficulty}
-            <select
-              value={settings.difficulty}
-              onChange={(event) => {
-                const nextSettings = { ...settings, difficulty: event.target.value as Difficulty }
-                setSettings(nextSettings)
-                startNewGame(nextSettings)
-              }}
-            >
-              {DIFFICULTY_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {t.difficulties[option]}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label>
+              {t.difficulty}
+              <CustomSelect<Difficulty>
+                ariaLabel={t.difficulty}
+                value={settings.difficulty}
+                onChange={(nextDifficulty) => {
+                  const nextSettings = { ...settings, difficulty: nextDifficulty }
+                  setSettings(nextSettings)
+                  startNewGame(nextSettings)
+                }}
+                options={DIFFICULTY_OPTIONS.map((option) => ({
+                  value: option,
+                  label: t.difficulties[option],
+                }))}
+              />
+            </label>
+          </div>
 
-          <label>
-            {t.theme}
-            <select
-              value={settings.theme}
-              onChange={(event) => {
-                const nextTheme = event.target.value as ThemeKey
-                setSettings((prev) => ({ ...prev, theme: nextTheme }))
-              }}
-            >
-              {THEME_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {t.themes[option]}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="panel-group">
+            <label>
+              {t.theme}
+              <CustomSelect<ThemeKey>
+                ariaLabel={t.theme}
+                value={settings.theme}
+                onChange={(nextTheme) => {
+                  setSettings((prev) => ({ ...prev, theme: nextTheme }))
+                }}
+                options={THEME_OPTIONS.map((option) => ({
+                  value: option,
+                  label: t.themes[option],
+                }))}
+              />
+            </label>
+
+            <label>
+              {t.language}
+              <CustomSelect<LanguageKey>
+                ariaLabel={t.language}
+                value={settings.language}
+                onChange={(nextLanguage) => {
+                  setSettings((prev) => ({ ...prev, language: nextLanguage }))
+                }}
+                options={LANGUAGE_OPTIONS}
+              />
+            </label>
+          </div>
         </section>
 
         <div className="actions vertical">
           <button type="button" onClick={() => startNewGame()}>
-            {t.newGame}
+            {withIcon(Plus, t.newGame)}
           </button>
           <button type="button" onClick={handleUndo}>
-            {t.undo}
+            {withIcon(RotateCcw, t.undo)}
           </button>
           <button type="button" onClick={handleHint}>
-            {t.hint}
+            {withIcon(Lightbulb, t.hint)}
           </button>
           <button type="button" onClick={handleCheck}>
-            {t.check}
+            {withIcon(Check, t.check)}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLbModeTab(settings.gameMode)
+              setLbDifficultyTab(settings.difficulty)
+              setLbSizeTab(settings.size)
+              setLeaderboardOpen(true)
+            }}
+          >
+            {withIcon(Trophy, t.leaderboard)}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNameDraft(playerName)
+              setNameEditorOpen(true)
+            }}
+          >
+            {withIcon(UserRound, t.editName)}
           </button>
         </div>
 
@@ -751,9 +1347,10 @@ function App() {
         )}
 
         <p className="status">{solved ? t.solved : getStatusText(status, t)}</p>
+        <p className="status timer">{formatDuration(solved && runFinishedMs ? runFinishedMs : runElapsedMs)}</p>
 
         <section
-          className="board"
+          className={`board mode-${settings.gameMode}`}
           ref={boardRef}
           style={{
             gridTemplateColumns: `repeat(${spec.size}, minmax(0, 1fr))`,
@@ -788,6 +1385,10 @@ function App() {
                 sameValue ? 'same-value' : '',
                 (rowIndex + 1) % spec.boxRows === 0 && rowIndex < spec.size - 1 ? 'box-row-end' : '',
                 (colIndex + 1) % spec.boxCols === 0 && colIndex < spec.size - 1 ? 'box-col-end' : '',
+                rowIndex === 0 && colIndex === 0 ? 'corner-tl' : '',
+                rowIndex === 0 && colIndex === spec.size - 1 ? 'corner-tr' : '',
+                rowIndex === spec.size - 1 && colIndex === 0 ? 'corner-bl' : '',
+                rowIndex === spec.size - 1 && colIndex === spec.size - 1 ? 'corner-br' : '',
               ]
                 .filter(Boolean)
                 .join(' ')
@@ -800,7 +1401,7 @@ function App() {
                   onClick={(event) => openNumberPicker(rowIndex, colIndex, event)}
                   aria-label={t.cellAria(rowIndex + 1, colIndex + 1)}
                 >
-                  {value === 0 ? '' : value}
+                  {getDisplayValue(value, settings.gameMode, graphicSet)}
                 </button>
               )
             }),
@@ -809,7 +1410,7 @@ function App() {
           {numberPicker && (
             <div
               ref={pickerRef}
-              className={`number-picker ${numberPicker.placeAbove ? 'above' : 'below'} size-${spec.size}`}
+              className={`number-picker ${numberPicker.placeAbove ? 'above' : 'below'} size-${spec.size} ${pickerClosing ? 'closing' : ''}`}
               style={{ left: numberPicker.x, top: numberPicker.y }}
               onPointerDown={(event) => event.stopPropagation()}
             >
@@ -823,7 +1424,7 @@ function App() {
                     updateValue(numberPicker.row, numberPicker.col, digit)
                   }}
                 >
-                  {digit}
+                  {getDisplayValue(digit, settings.gameMode, graphicSet)}
                 </button>
               ))}
               <button

@@ -6,7 +6,7 @@ export type SudokuSpec = {
   boxCols: number
 }
 
-export type Difficulty = 'easy' | 'normal' | 'hard'
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'extreme'
 
 export const SUDOKU_SPECS: Record<SizeKey, SudokuSpec> = {
   '4x4': { size: 4, boxRows: 2, boxCols: 2 },
@@ -54,16 +54,18 @@ function getGivenCount(size: number, difficulty: Difficulty): number {
     easy: 0.62,
     normal: 0.5,
     hard: 0.4,
+    extreme: 0.32,
   }
 
-  const minBySize: Record<number, number> = {
-    4: 8,
-    6: 14,
-    9: 24,
+  const minByDifficulty: Record<Difficulty, Record<number, number>> = {
+    easy: { 4: 9, 6: 16, 9: 30 },
+    normal: { 4: 8, 6: 14, 9: 26 },
+    hard: { 4: 7, 6: 12, 9: 24 },
+    extreme: { 4: 5, 6: 10, 9: 20 },
   }
 
   const computed = Math.round(size * size * ratioByDifficulty[difficulty])
-  return Math.max(minBySize[size], computed)
+  return Math.max(minByDifficulty[difficulty][size], computed)
 }
 
 function createSolvedBoard(spec: SudokuSpec): number[][] {
